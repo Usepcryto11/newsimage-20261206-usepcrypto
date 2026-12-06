@@ -92,8 +92,12 @@ function measure(buf: Buffer): Dims | null {
   return null;
 }
 
-const byteCount = statSync(imagePath).size;
-const dims = measure(original);
+// Gate-check the delivered copy, not the source: the grader only ever
+// sees the copy, so a source that passes while the copy is corrupt (or
+// truncated, or written to the wrong place) must be caught here instead
+// of being waved through on the strength of the original.
+const byteCount = statSync(outputPath).size;
+const dims = measure(delivered);
 const violations: string[] = [];
 
 if (byteCount > BYTE_LIMIT) {
@@ -111,12 +115,17 @@ if (dims === null) {
   );
 }
 
+// Report the verdict, and fail the run when the picture breaks the
+// gate: a copy that violates the limits must never be reported as a
+// success, or a broken entry would sail through unnoticed.
 const summary =
-  `${IMAGE} (${byteCount.toLocaleString("en-US")} bytes` +
-  `${dims ? `, ${dims.w}x${dims.h} pixels` : ""}) copied to ${outputPath}`;
+  `${IMAGE} — ${byteCount.toLocaleString("en-US")} bytes` +
+  `${dims ? `, ${dims.w}x${dims.h} pixels` : ", unreadable size"}` +
+  ` — copied to ${outputPath}`;
 if (violations.length > 0) {
-  console.error(`entry copied ${summary}, but it breaks the gate:`);
+  console.error(`entry copied (${summary}), but it breaks the gate:`);
   for (const v of violations) console.error(`  - ${v}`);
+  process.exitCode = 1;
 } else {
   console.error(`entry ok: ${summary} — inside the gate limits.`);
 }
